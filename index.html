@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Watch Party</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday: a night in with a friend
+   IDEA a small home cinema: velvet-curtain lobby, dark screening room
+   PICTURE the YouTube screen itself, large, with both webcams beside it
+   COLOUR near-black room, curtain red, warm off-white, green live dot
+   TYPE Big Shoulders Display (marquee) + Inter
+   LAYOUT laptop: screen left, cams + chat column right; phone: screen, cams side by side, chat */
+:root{color-scheme:dark;--bg:#0e0f12;--panel:#17191e;--line:#2a2d34;--ink:#f4efe6;--mute:#a7abb3;--red:#d8343b;--red2:#8f1d22;--live:#3ecf8e;--warn:#f0b429}
+[hidden]{display:none!important}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border-radius:8px;min-height:44px;padding:0 16px;background:var(--panel);border:1px solid var(--line);font-weight:600;white-space:nowrap}
+button:hover{border-color:#4a4f5a}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+button.primary{background:var(--red);border-color:var(--red);color:#fff}
+button.primary:hover{background:#e5484d}
+input{font-size:16px;min-height:44px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:#0a0b0d}
+.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px max(2vw,16px);border-bottom:1px solid var(--line)}
+.brand{font:800 28px/1 "Big Shoulders Display",Impact,sans-serif;margin:0}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:99px;background:var(--panel);border:1px solid var(--line);color:var(--mute);font-size:13px;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--mute)}
+.pill.live{color:var(--ink)}
+.pill.live .dot{background:var(--live)}
+.pill.wait .dot{background:var(--warn)}
+.share{margin-left:auto;display:flex;gap:8px;align-items:center}
+.share input{width:clamp(160px,26vw,340px);font-size:14px;color:var(--mute)}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) clamp(260px,24vw,340px);gap:16px;padding:16px max(2vw,16px)}
+.load{display:flex;gap:8px;margin-bottom:12px}
+.load input{flex:1}
+.screen{position:relative;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+.screen iframe,#yt{position:absolute;inset:0;width:100%;height:100%;border:0}
+.empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;gap:8px;padding:16px;background:radial-gradient(ellipse at 50% 130%,#3a1417,#000 70%)}
+.empty b{font:800 clamp(30px,4.5vw,52px)/1.05 "Big Shoulders Display",Impact,sans-serif}
+.empty span{color:var(--mute);max-width:38ch;margin:auto}
+.nowline{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;margin-top:8px;color:var(--mute);font-size:13px}
+.nowline #nowTitle{color:var(--ink);font-weight:500}
+.catch{position:absolute;left:50%;bottom:16%;transform:translateX(-50%);z-index:2}
+.side{display:flex;flex-direction:column;gap:12px}
+.cam{position:relative;margin:0;aspect-ratio:4/3;background:#000;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+.cam video{width:100%;height:100%;object-fit:cover;display:block}
+.cam.you video{transform:scaleX(-1)}
+.cam figcaption{position:absolute;left:8px;bottom:8px;padding:2px 8px;border-radius:6px;background:rgb(0 0 0/.65);font-size:13px;white-space:nowrap;max-width:calc(100% - 16px);overflow:hidden;text-overflow:ellipsis}
+.avatar{position:absolute;inset:0;display:grid;place-content:center;text-align:center;gap:6px;background:#121419;color:var(--mute);font-size:13px;padding:12px}
+.avatar b{font:800 48px/1 "Big Shoulders Display",Impact,sans-serif;color:var(--ink)}
+.ctrls{display:flex;gap:8px}
+.ctrls button{flex:1}
+.ctrls button[aria-pressed=false]{background:#3a1517;border-color:var(--red2);color:#ffb3b5}
+.chat{display:flex;flex-direction:column;min-height:190px;flex:1;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.log{flex:1;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:6px;max-height:280px;font-size:14px}
+.log p{margin:0;overflow-wrap:anywhere}
+.log b{font-weight:600;margin-right:6px}
+.log .sys{color:var(--mute);font-size:13px}
+.chat form{display:flex;gap:6px;padding:8px;border-top:1px solid var(--line)}
+.chat input{flex:1}
+.lobby{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:24px 16px;overflow-y:auto;background:radial-gradient(ellipse at 50% -10%,rgb(255 214 190/.22),transparent 55%),radial-gradient(ellipse at 50% 120%,rgb(0 0 0/.55),transparent 60%),repeating-linear-gradient(90deg,#741519 0 16px,#9f2329 16px 30px,#c0333a 30px 37px,#8c1c21 37px 56px)}
+.card{width:min(440px,100%);background:var(--bg);border-radius:14px;padding:28px;box-shadow:0 24px 60px rgb(0 0 0/.5);display:grid;gap:12px}
+.card h1{font:800 56px/1 "Big Shoulders Display",Impact,sans-serif;margin:0}
+.card p{margin:0;color:var(--mute)}
+.card label{font-size:13px;color:var(--mute);margin-bottom:-6px}
+.or{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:13px}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.row{display:flex;gap:8px}
+.row input{flex:1}
+.err{color:#ff9a9e!important}
+.note{font-size:13px}
+@media(max-width:860px){.stage{grid-template-columns:minmax(0,1fr)}.side{display:grid;grid-template-columns:1fr 1fr}.ctrls,.chat{grid-column:1/-1}.share{margin-left:0;width:100%}.share input{flex:1;width:auto}}
+@media(max-width:420px){.card{padding:20px}.card h1{font-size:46px}.load button{padding:0 12px}}
+@media(prefers-reduced-motion:no-preference){.pill.wait .dot{animation:blink 1.2s infinite}}
+@keyframes blink{50%{opacity:.3}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <h1 class="brand">Watch Party</h1>
+    <span class="pill" id="status"><span class="dot"></span><span id="statusText">Not in a room</span></span>
+    <div class="share" id="share" hidden>
+      <input id="shareLink" readonly aria-label="Invite link">
+      <button id="copyBtn">Copy invite</button>
+      <button id="leaveBtn">Leave</button>
+    </div>
+  </header>
+  <main class="stage">
+    <section>
+      <form class="load" id="loadForm">
+        <input id="urlIn" placeholder="Paste a YouTube link" aria-label="YouTube link" autocomplete="off">
+        <button class="primary">Play for both</button>
+      </form>
+      <div class="screen">
+        <div id="yt"></div>
+        <div class="empty" id="empty"><b>Nothing on yet</b><span>Paste a YouTube link above. It starts for both of you at the same moment.</span></div>
+        <button class="primary catch" id="catchBtn" hidden>Click to catch up</button>
+      </div>
+      <div class="nowline"><span id="nowTitle"></span><span>Play, pause, seek and speed are shared.</span></div>
+    </section>
+    <aside class="side">
+      <figure class="cam">
+        <video id="remoteVid" autoplay playsinline></video>
+        <div class="avatar" id="remoteAv"><b id="remoteInit">?</b><span id="remoteMsg">Waiting for your friend</span></div>
+        <figcaption id="remoteCap">Friend</figcaption>
+      </figure>
+      <figure class="cam you">
+        <video id="localVid" autoplay playsinline muted></video>
+        <div class="avatar" id="localAv" hidden><b id="localInit">?</b><span id="localMsg">Camera off</span></div>
+        <figcaption id="localCap">You</figcaption>
+      </figure>
+      <div class="ctrls">
+        <button id="micBtn" aria-pressed="true">Mic on</button>
+        <button id="camBtn" aria-pressed="true">Camera on</button>
+      </div>
+      <div class="chat">
+        <div class="log" id="log" aria-live="polite"></div>
+        <form id="chatForm"><input id="chatIn" placeholder="Message" autocomplete="off" maxlength="500" aria-label="Chat message"><button>Send</button></form>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<div class="lobby" id="lobby">
+  <div class="card">
+    <h1>Watch Party</h1>
+    <p>YouTube in sync with a friend, with both your cameras on screen.</p>
+    <label for="nameIn">Your name</label>
+    <input id="nameIn" maxlength="24" autocomplete="nickname">
+    <button class="primary" id="startBtn">Start a room</button>
+    <div class="or" id="orLine">or join with a code</div>
+    <form class="row" id="joinForm"><input id="codeIn" placeholder="Room code" aria-label="Room code" autocomplete="off"><button id="joinBtn">Join</button></form>
+    <p class="note">Your browser will ask to use your camera and microphone. Wear headphones so the video's sound doesn't echo back to your friend.</p>
+    <p class="err" id="lobbyErr" hidden></p>
+  </div>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const PREFIX='ytwatchparty-v1-';
+const S={role:null,code:null,peer:null,conn:null,call:null,local:null,hasCam:false,hasMic:false,name:'Me',friend:'Friend',
+  rStream:null,rCam:false,rMic:false,lat:0.05,player:null,ready:false,videoId:null,want:null,intend:false,yst:-1,
+  quietUntil:0,lastSent:0,lastT:0,lastAt:0,retry:null,pingT:null,cp:null};
+window.__wp=S; // for debugging from the browser console
+const ALPH='abcdefghjkmnpqrstuvwxyz23456789';
+const mkCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(6)),x=>ALPH[x%ALPH.length]).join('');
+const clean=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,12);
+const now=()=>performance.now()/1000;
+const quiet=ms=>{S.quietUntil=Math.max(S.quietUntil,Date.now()+ms)};
+const isQuiet=()=>Date.now()<S.quietUntil;
+const initial=n=>(String(n).trim()[0]||'?').toUpperCase();
+
+/* ---------- small UI helpers ---------- */
+function status(kind,text){$('status').className='pill '+(kind||'');$('statusText').textContent=text}
+function line(who,text,isSys){
+  const p=document.createElement('p');
+  if(isSys){p.className='sys';p.textContent=text}
+  else{const b=document.createElement('b');b.textContent=who;p.append(b,document.createTextNode(text))}
+  const log=$('log');log.append(p);log.scrollTop=log.scrollHeight;
+}
+const sys=t=>line('',t,true);
+function lobbyErr(t){const e=$('lobbyErr');e.textContent=t||'';e.hidden=!t}
+
+/* ---------- YouTube link parsing ---------- */
+function parseT(t){
+  if(!t)return 0;if(/^\d+$/.test(t))return +t;
+  const m=t.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+  return m?(+m[1]||0)*3600+(+m[2]||0)*60+(+m[3]||0):0;
+}
+function parseYT(u){
+  u=String(u||'').trim();if(/^[\w-]{11}$/.test(u))return{id:u,t:0};
+  let url;try{url=new URL(/^https?:\/\//.test(u)?u:'https://'+u)}catch(e){return null}
+  const h=url.hostname.replace(/^(www|m|music)\./,'');let id=null;
+  if(h==='youtu.be')id=url.pathname.slice(1,12);
+  else if(/(^|\.)youtube(-nocookie)?\.com$/.test(h)){
+    id=url.searchParams.get('v');
+    if(!id){const m=url.pathname.match(/^\/(?:embed|shorts|live|v)\/([\w-]{11})/);if(m)id=m[1]}
+  }
+  if(!id||!/^[\w-]{11}$/.test(id))return null;
+  return{id,t:parseT(url.searchParams.get('t')||url.searchParams.get('start')||'')};
+}
+
+/* ---------- lobby ---------- */
+const hashCode=clean(location.hash.slice(1));
+try{$('nameIn').value=localStorage.getItem('wp-name')||''}catch(e){}
+if(hashCode){
+  $('codeIn').value=hashCode;$('joinBtn').textContent='Join room';$('joinBtn').className='primary';
+  $('startBtn').className='';$('startBtn').textContent='Start a new room instead';
+  $('joinForm').after($('startBtn'));$('orLine').hidden=true;
+}
+if(!window.isSecureContext||!navigator.mediaDevices)lobbyErr('Camera needs this page opened over https:// or http://localhost.');
+if(typeof Peer==='undefined')lobbyErr('Could not load the connection library. Check your internet connection and reload.');
+
+$('startBtn').onclick=()=>enter('host',mkCode());
+$('joinForm').onsubmit=e=>{e.preventDefault();const c=clean($('codeIn').value);if(!c){lobbyErr('Type the room code your friend sent you.');return}enter('guest',c)};
+
+async function enter(role,code){
+  if(typeof Peer==='undefined'){lobbyErr('Connection library failed to load. Reload the page.');return}
+  S.name=$('nameIn').value.trim().slice(0,24)||'Me';
+  try{localStorage.setItem('wp-name',S.name)}catch(e){}
+  for(const b of document.querySelectorAll('#lobby button'))b.disabled=true;
+  lobbyErr('');status('wait','Starting camera…');
+  await startMedia();
+  ensureYT();
+  $('lobby').hidden=true;
+  $('localCap').textContent=S.name+' (you)';
+  role==='host'?startHost(code):startGuest(code);
+}
+
+/* ---------- camera + mic ---------- */
+async function startMedia(){
+  let s=null;
+  if(navigator.mediaDevices?.getUserMedia){
+    const tries=[
+      {video:{width:{ideal:640},height:{ideal:480},facingMode:'user'},audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}},
+      {audio:{echoCancellation:true,noiseSuppression:true}},
+      {video:true}];
+    for(const c of tries){try{s=await navigator.mediaDevices.getUserMedia(c);break}catch(e){console.warn('getUserMedia',e.name)}}
+  }
+  if(!s)s=new MediaStream();
+  S.hasCam=s.getVideoTracks().length>0;S.hasMic=s.getAudioTracks().length>0;
+  if(!S.hasCam){ // placeholder track so the call still carries video
+    const c=document.createElement('canvas');c.width=320;c.height=240;
+    const g=c.getContext('2d');g.fillStyle='#121419';g.fillRect(0,0,320,240);
+    s.addTrack(c.captureStream(1).getVideoTracks()[0]);
+  }
+  S.local=s;$('localVid').srcObject=s;
+  if(!S.hasCam&&!S.hasMic)sys('No camera or mic available (none found, or access was blocked). You can still watch and chat.');
+  else if(!S.hasCam)sys('No camera available. Your friend will hear you but see your initial.');
+  renderLocal();
+}
+const camOn=()=>S.hasCam&&!!S.local?.getVideoTracks()[0]?.enabled;
+const micOn=()=>S.hasMic&&!!S.local?.getAudioTracks()[0]?.enabled;
+function renderLocal(){
+  const c=camOn(),m=micOn();
+  $('camBtn').setAttribute('aria-pressed',c);$('camBtn').textContent=S.hasCam?(c?'Camera on':'Camera off'):'No camera';$('camBtn').disabled=!S.hasCam;
+  $('micBtn').setAttribute('aria-pressed',m);$('micBtn').textContent=S.hasMic?(m?'Mic on':'Mic off'):'No mic';$('micBtn').disabled=!S.hasMic;
+  $('localAv').hidden=c;$('localInit').textContent=initial(S.name);$('localMsg').textContent=S.hasCam?'Camera off':'No camera';
+}
+$('micBtn').onclick=()=>{const t=S.local?.getAudioTracks()[0];if(!t)return;t.enabled=!t.enabled;renderLocal();sendMedia()};
+$('camBtn').onclick=()=>{const t=S.local?.getVideoTracks()[0];if(!t||!S.hasCam)return;t.enabled=!t.enabled;renderLocal();sendMedia()};
+const sendMedia=()=>send({type:'media',cam:camOn(),mic:micOn()});
+function renderRemote(){
+  const here=!!S.conn?.open,showVid=here&&S.rStream&&S.rCam;
+  $('remoteAv').hidden=!!showVid;
+  $('remoteInit').textContent=here?initial(S.friend):'?';
+  $('remoteMsg').textContent=!here?(S.role==='guest'?'Connecting…':'Waiting for your friend'):(S.rCam?'Connecting camera…':'Camera off');
+  $('remoteCap').textContent=here?S.friend+(S.rMic?'':' · mic off'):'Friend';
+}
+
+/* ---------- peer connection ---------- */
+function newPeer(id){
+  return new Promise((res,rej)=>{
+    const p=id?new Peer(id,{debug:1}):new Peer({debug:1});
+    const fail=e=>{try{p.destroy()}catch(_){}rej(e)};
+    p.once('open',()=>{p.off('error',fail);res(p)});
+    p.once('error',fail);
+  });
+}
+function watchPeer(p){
+  p.on('error',e=>{
+    if(e.type==='peer-unavailable'){if(S.role==='guest'){status('wait','Room not open yet, retrying…');clearTimeout(S.retry);S.retry=setTimeout(dial,4000)}return}
+    if(['network','server-error','socket-error','socket-closed','disconnected'].includes(e.type)){if(!S.conn?.open)status('wait','Reconnecting…');return}
+    sys('Connection problem: '+(e.type||e.message||e));
+  });
+  // the signalling server only matters for (re)joining; keep reconnecting so a friend can always get in
+  p.on('disconnected',()=>{const again=()=>{if(p.destroyed||!p.disconnected)return;try{p.reconnect()}catch(e){}setTimeout(again,5000)};setTimeout(again,1500)});
+}
+function fatal(e){status('','Not connected');sys('Could not connect ('+(e?.type||e?.message||e)+'). Reload to try again.')}
+function showShare(){
+  history.replaceState(null,'','#'+S.code);
+  $('shareLink').value=location.href.split('#')[0]+'#'+S.code;$('share').hidden=false;
+}
+async function startHost(code){
+  S.role='host';status('wait','Opening room…');renderRemote();
+  let p=null;
+  for(let i=0;i<3&&!p;i++){
+    try{p=await newPeer(PREFIX+code)}
+    catch(e){if(e.type==='unavailable-id'){code=mkCode();continue}return fatal(e)}
+  }
+  if(!p)return fatal({message:'no free room code'});
+  S.code=code;S.peer=p;watchPeer(p);showShare();
+  status('wait','Waiting for your friend');
+  sys('Room open. Press Copy invite (top right) and send the link to your friend.');
+  p.on('connection',c=>bindConn(c));          // newest guest wins: lets a friend reload and rejoin
+  p.on('call',call=>{bindCall(call);call.answer(S.local)});
+}
+async function startGuest(code){
+  S.role='guest';S.code=code;status('wait','Connecting…');renderRemote();
+  try{S.peer=await newPeer()}catch(e){return fatal(e)}
+  watchPeer(S.peer);showShare();dial();
+}
+function dial(){
+  clearTimeout(S.retry);
+  if(!S.peer||S.peer.destroyed||S.conn?.open)return;
+  if(S.peer.disconnected){try{S.peer.reconnect()}catch(e){}S.retry=setTimeout(dial,3000);return}
+  const host=PREFIX+S.code;
+  bindConn(S.peer.connect(host,{reliable:true}));
+  bindCall(S.peer.call(host,S.local));
+  S.retry=setTimeout(()=>{if(!S.conn?.open){status('wait','Still connecting, retrying…');dial()}},12000);
+}
+function bindConn(c){
+  if(S.conn&&S.conn!==c){const old=S.conn;S.conn=null;try{old.close()}catch(e){}}
+  S.conn=c;
+  c.on('open',()=>{
+    if(S.conn!==c)return;
+    c._was=true;clearTimeout(S.retry);
+    send({type:'hello',name:S.name,cam:camOn(),mic:micOn()});
+    if(S.role==='host'&&S.videoId&&S.player&&S.ready)send(curState());
+    status('live','Connected');startPing();renderRemote();
+  });
+  c.on('data',m=>{if(S.conn===c)onData(m)});
+  c.on('close',()=>{if(S.conn===c&&c._was)gone()});
+  c.on('error',e=>console.warn('conn',e));
+}
+function bindCall(call){
+  if(S.call&&S.call!==call){const old=S.call;S.call=null;try{old.close()}catch(e){}}
+  S.call=call;
+  call.on('stream',st=>{
+    if(S.call!==call)return;
+    S.rStream=st;const v=$('remoteVid');
+    if(v.srcObject!==st){ // 'stream' fires once per track; re-attaching would interrupt playback
+      v.srcObject=st;
+      v.play().catch(e=>{if(e.name!=='NotAllowedError')return;sys('Click anywhere to hear your friend.');document.addEventListener('click',()=>v.play().catch(()=>{}),{once:true})});
+    }
+    renderRemote();
+  });
+  call.on('close',()=>{if(S.call===call){S.rStream=null;renderRemote()}});
+  call.on('error',e=>console.warn('call',e));
+}
+function gone(){
+  const c=S.conn;S.conn=null;try{c?.close()}catch(e){}
+  S.rStream=null;$('remoteVid').srcObject=null;clearInterval(S.pingT);
+  sys(S.friend+' left.');
+  if(S.role==='host')status('wait','Waiting for your friend');
+  else{status('wait','Lost connection, retrying…');S.retry=setTimeout(dial,3000)}
+  renderRemote();
+}
+function send(m){if(S.conn?.open){try{S.conn.send(m)}catch(e){console.warn('send',e)}}}
+function startPing(){clearInterval(S.pingT);const ping=()=>send({type:'ping',a:Date.now()});ping();S.pingT=setInterval(ping,5000)}
+function onData(m){
+  if(!m||typeof m!=='object')return;
+  switch(m.type){
+    case 'hello':S.friend=String(m.name||'Friend').slice(0,24);S.rCam=!!m.cam;S.rMic=!!m.mic;sys(S.friend+' joined.');status('live','Watching with '+S.friend);renderRemote();break;
+    case 'media':S.rCam=!!m.cam;S.rMic=!!m.mic;renderRemote();break;
+    case 'state':applyRemote(m);break;
+    case 'hb':heartbeat(m);break;
+    case 'chat':line(S.friend,String(m.text||'').slice(0,500));break;
+    case 'ping':send({type:'pong',a:m.a});break;
+    case 'pong':{const rtt=(Date.now()-Number(m.a))/1000;if(rtt>=0&&rtt<5)S.lat=S.lat*.6+rtt/2*.4;break}
+    case 'bye':gone();break;
+  }
+}
+
+/* ---------- YouTube player + sync ---------- */
+let ytReady=null;
+function ensureYT(){
+  if(!ytReady)ytReady=new Promise(res=>{
+    window.onYouTubeIframeAPIReady=res;
+    const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';
+    s.onerror=()=>sys('YouTube could not load. Check your connection and reload.');
+    document.head.append(s);
+  });
+  return ytReady;
+}
+const RATES=[0.25,0.5,0.75,1,1.25,1.5,1.75,2];
+function setWant(v,t,p,r){S.want={v,t,p,r:RATES.includes(r)?r:1,at:now()}}
+function wantT(){const w=S.want;return w.t+(w.p?(now()-w.at)*w.r:0)}
+function mark(){const P=S.player;if(P&&S.ready&&P.getCurrentTime){S.lastT=P.getCurrentTime();S.lastAt=now()}}
+function curState(){const P=S.player;return{type:'state',v:S.videoId,t:P.getCurrentTime(),p:S.intend,r:P.getPlaybackRate()}}
+function sendState(){
+  if(!S.player||!S.ready||!S.videoId)return;
+  const m=curState();setWant(m.v,m.t,m.p,m.r);S.lastSent=Date.now();send(m);
+}
+// S.expect = the play/pause change we just asked YouTube for, so it isn't echoed back as a user action
+const expecting=()=>!!S.expect&&Date.now()<S.expect.until;
+const expect=(p,noAlign)=>{S.expect={p,noAlign:!!noAlign,until:Date.now()+6000}};
+function applyWant(){
+  const P=S.player,w=S.want;if(!P||!S.ready||!w)return;
+  quiet(1500);
+  const t=wantT(),cur=P.getVideoData?.()?.video_id;let changed=false;
+  if(cur!==w.v){w.p?P.loadVideoById({videoId:w.v,startSeconds:t}):P.cueVideoById({videoId:w.v,startSeconds:t});changed=true}
+  else{
+    if(Math.abs(P.getCurrentTime()-t)>0.7){P.seekTo(t,true);if(w.p)changed=true} // a paused seek fires no event
+    if(w.p&&S.yst!==1){P.playVideo();changed=true}
+    else if(!w.p&&S.yst!==2){P.pauseVideo();changed=true}
+  }
+  if(P.getPlaybackRate()!==w.r)P.setPlaybackRate(w.r);
+  S.intend=w.p;mark();
+  S.expect=null;if(changed)expect(w.p);
+  if(w.p)checkPlay();
+}
+async function show(v,t,p,r){
+  setWant(v,t,p,r);S.videoId=v;S.intend=p;quiet(2500);
+  $('empty').hidden=true;$('catchBtn').hidden=true;$('nowTitle').textContent='Loading…';
+  await ensureYT();
+  if(S.player){applyWant();return}
+  S.player=new YT.Player('yt',{videoId:v,playerVars:{start:Math.floor(t),playsinline:1,rel:0,origin:location.origin},
+    events:{
+      onReady:()=>{S.ready=true;applyWant()},
+      onStateChange:onYT,
+      onPlaybackRateChange:()=>{if(!isQuiet())sendState()},
+      onError:e=>sys(e.data===101||e.data===150?'This video\'s owner doesn\'t allow playing it outside YouTube. Try another one.':e.data===100?'That video was not found or is private.':'YouTube had trouble playing this video (error '+e.data+'). Try reloading.')
+    }});
+}
+function onYT(e){
+  const P=S.player,prev=S.yst,t=P.getCurrentTime(),n=now();
+  const seek=Math.abs(t-(S.lastT+(prev===1?(n-S.lastAt)*P.getPlaybackRate():0)))>1.5;
+  S.yst=e.data;S.lastT=t;S.lastAt=n;
+  if(e.data===1){S.intend=true;$('catchBtn').hidden=true;const d=P.getVideoData?.();if(d?.title)$('nowTitle').textContent=d.title}
+  else if(e.data===2||e.data===0)S.intend=false;
+  else if(e.data===5){const d=P.getVideoData?.();if(d?.title)$('nowTitle').textContent=d.title}
+  if(e.data!==1&&e.data!==2){
+    // a seek shows up as BUFFERING: tell the other side now, not after buffering finishes
+    if(e.data===3&&seek&&!isQuiet()&&!(expecting()&&Math.abs(t-wantT())<2))sendState();
+    return;
+  }
+  const x=expecting()?S.expect:null;S.expect=null;
+  if(x&&(e.data===1)===x.p){
+    // the change we asked for: once playback really starts, jump to where the shared timeline is now
+    // (whoever buffered longer would otherwise lag by the buffering time)
+    if(x.p&&!x.noAlign&&S.want?.v===S.videoId){const w=wantT();if(Math.abs(t-w)>0.5){quiet(1500);expect(true,true);P.seekTo(w,true);mark()}}
+    return;
+  }
+  sendState(); // a real play/pause by this viewer
+}
+function applyRemote(m){
+  const v=String(m.v||'');if(!/^[\w-]{11}$/.test(v))return;
+  const t=Math.max(0,Number(m.t)||0)+(m.p?S.lat:0);
+  show(v,t,!!m.p,Number(m.r)||1);
+}
+function heartbeat(m){
+  if(isQuiet()||expecting()||Date.now()-S.lastSent<2500||!S.player||!S.ready)return;
+  if(String(m.v)!==S.videoId||!!m.p!==S.intend){applyRemote(m);return} // missed an update: adopt host state
+  if(!m.p||S.yst!==1)return;
+  const t=Number(m.t)+S.lat;
+  if(Math.abs(S.player.getCurrentTime()-t)>0.8){quiet(1500);expect(true,true);S.player.seekTo(t,true);mark()}
+}
+function checkPlay(){clearTimeout(S.cp);S.cp=setTimeout(()=>{if(S.intend&&S.yst!==1&&S.yst!==3)$('catchBtn').hidden=false},2500)}
+$('catchBtn').onclick=()=>{$('catchBtn').hidden=true;if(!S.player||!S.want)return;quiet(1500);S.player.seekTo(wantT(),true);S.player.playVideo()};
+
+// detect seeks (YouTube has no seek event): time jumped more than playback explains
+setInterval(()=>{
+  const P=S.player;if(!P||!S.ready||typeof P.getCurrentTime!=='function')return;
+  const t=P.getCurrentTime(),n=now();
+  const exp=S.lastT+(S.yst===1?(n-S.lastAt)*P.getPlaybackRate():0);
+  const jumped=Math.abs(t-exp)>1.5;
+  S.lastT=t;S.lastAt=n;
+  if(jumped&&!isQuiet()&&(S.yst===1||S.yst===2))sendState();
+},500);
+// host keeps the guest from drifting
+setInterval(()=>{if(S.role==='host'&&S.conn?.open&&S.player&&S.ready&&S.videoId&&S.yst!==3&&!expecting())send({...curState(),type:'hb'})},2000);
+
+/* ---------- controls ---------- */
+$('loadForm').onsubmit=e=>{
+  e.preventDefault();const p=parseYT($('urlIn').value);
+  if(!p){sys('That doesn\'t look like a YouTube link.');return}
+  $('urlIn').value='';S.lastSent=Date.now();
+  show(p.id,p.t,true,1);send({type:'state',v:p.id,t:p.t,p:true,r:1});
+};
+$('chatForm').onsubmit=e=>{
+  e.preventDefault();const t=$('chatIn').value.trim();if(!t)return;
+  $('chatIn').value='';line('You',t);
+  if(S.conn?.open)send({type:'chat',text:t});else sys('Not sent: nobody else is here yet.');
+};
+function flash(t){const b=$('copyBtn');b.textContent=t;setTimeout(()=>b.textContent='Copy invite',1600)}
+$('copyBtn').onclick=async()=>{
+  const v=$('shareLink').value;
+  try{await navigator.clipboard.writeText(v);flash('Copied')}catch(e){$('shareLink').select();flash('Press ⌘C / Ctrl+C')}
+};
+$('leaveBtn').onclick=()=>{send({type:'bye'});try{S.peer?.destroy()}catch(e){}S.local?.getTracks().forEach(t=>t.stop());location.href=location.pathname};
+addEventListener('pagehide',()=>send({type:'bye'}));
+}
+</script>
+</body>
+</html>
