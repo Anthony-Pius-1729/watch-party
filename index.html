@@ -214,6 +214,8 @@ async function enter(role,code){
   ensureYT();
   $('lobby').hidden=true;
   $('localCap').textContent=S.name+' (you)';
+  status('wait','Preparing connection…');
+  await refreshRelay();
   startRoom(code,role==='host');
 }
 
@@ -259,17 +261,54 @@ function renderRemote(){
 }
 
 /* ---------- peer connection ---------- */
-// PeerJS's own TURN relays (*.turn.peerjs.com) no longer exist, so list ICE servers explicitly.
-// The relay is a Metered free-plan credential (dashboard.metered.ca, workspace watchparty-q36): it is only used
-// when the two networks can't link directly. It is public by necessity; if it gets abused, replace it there.
-// UDP first, then TCP, then TLS on 443 for networks that only allow web traffic.
-const ICE=[
-  {urls:'stun:stun.l.google.com:19302'},
-  {urls:['turn:global.relay.metered.ca:80','turn:global.relay.metered.ca:80?transport=tcp','turns:global.relay.metered.ca:443?transport=tcp'],
-   username:'6ac751228e7f18084700d123',credential:'wWfwchZo3ky6Craz'}];
+const relayEndpoint = ['localhost', '127.0.0.1'].includes(location.hostname)
+  ? 'http://localhost:8787/turn-credentials'
+  : 'https://watch-party-relay.anthony-zeynep.workers.dev/turn-credentials';
+// Two relays, used only when the networks can't link directly (relayed webcams are sent smaller, see capIfRelayed).
+// ExpressTURN free plan (expressturn.com dashboard): a fixed login, public in the page by necessity, so it works
+// with nothing else running; UDP/TCP 3478 only. Cloudflare's relays come from the worker in relay/ with short-lived
+// logins and add TLS for networks that only allow web traffic.
+const fixedServers = [
+  {urls: 'stun:stun.cloudflare.com:3478'},
+  {urls: ['turn:free.expressturn.com:3478', 'turn:free.expressturn.com:3478?transport=tcp'],
+   username: '000000002111960427', credential: 'T33XVaLfQ1OG2EHCG7DXL0iV3ZQ='}];
+const rtcConfig = {iceServers: fixedServers};
+let relayExpires = 0;
+
+// All Peer instances use this config, including guests promoted to host after a reconnect.
+async function refreshRelay() {
+  let refreshIn = 60000;
+  try {
+    const response = await fetch(relayEndpoint, {
+      method: 'POST', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const {iceServers, ttl} = await response.json();
+    if (!Array.isArray(iceServers) || !iceServers.length || !Number.isFinite(ttl) || ttl <= 60) {
+      throw new Error('Invalid relay configuration');
+    }
+    const servers = [...iceServers, ...fixedServers.slice(1)];
+    rtcConfig.iceServers = servers;
+    relayExpires = Date.now() + ttl * 1000;
+    refreshIn = (ttl - 60) * 1000;
+    S.relayErr = null;
+    for (const link of [S.conn, S.call]) {
+      const pc = link?.peerConnection;
+      if (pc && pc.signalingState !== 'closed') {
+        try { pc.setConfiguration({...pc.getConfiguration(), iceServers: servers}); }
+        catch (e) { console.warn('Updating relay on active connection', e.name); }
+      }
+    }
+  } catch (e) {
+    console.warn('Relay credentials unavailable', e.message);
+    if (Date.now() >= relayExpires) rtcConfig.iceServers = fixedServers; // ExpressTURN still covers it
+  } finally {
+    setTimeout(refreshRelay, refreshIn);
+  }
+}
 function newPeer(id){
   return new Promise((res,rej)=>{
-    const o={debug:1,config:{iceServers:ICE}};
+    const o={debug:1,config:rtcConfig};
     const p=id?new Peer(id,o):new Peer(o);
     const fail=e=>{try{p.destroy()}catch(_){}rej(e)};
     p.once('open',()=>{p.off('error',fail);res(p)});
@@ -346,7 +385,7 @@ function dial(){
   const host=PREFIX+S.code;
   bindConn(S.peer.connect(host,{reliable:true}));
   bindCall(S.peer.call(host,S.local));
-  S.retry=setTimeout(()=>{if(!S.conn?.open){status('wait','Still connecting, retrying…');dial()}},12000);
+  S.retry=setTimeout(()=>{if(!S.conn?.open){status('wait','Still connecting, retrying…');dial()}},30000);
 }
 function bindConn(c){
   if(S.conn&&S.conn!==c){const old=S.conn;S.conn=null;try{old.close()}catch(e){}}
@@ -360,15 +399,13 @@ function bindConn(c){
   });
   c.on('data',m=>{if(S.conn===c){S.lastRx=Date.now();onData(m)}});
   c.on('close',()=>{if(S.conn===c&&c._was)gone()});
-  c.on('error',e=>{console.warn('conn',e);if(e.type==='negotiation-failed')iceFailed()});
-  // the offer/answer got through (so both are in the room) but no network path opened
+  c.on('error',e=>{console.warn('conn',e);if(S.conn===c&&e.type==='negotiation-failed')iceFailed()});
   setTimeout(()=>{if(S.conn===c&&!c.open&&c.peerConnection?.remoteDescription)iceFailed()},10000);
 }
-function iceFailed(){ // both reached the room, but no network path between them was found
+function iceFailed(){
   if(S.iceWarned)return;S.iceWarned=true;
-  sys('Found your friend, but your two networks won\'t link up directly (some school, work and mobile networks block it). Still retrying.'
-    +(S.relayErr?' The relay server that normally bridges this is refusing connections (error '+S.relayErr+'; its data allowance may be used up).':'')
-    +' If it keeps failing, one of you try another network, e.g. a phone hotspot.');
+  const detail=S.relayErr?' The relay reported error '+S.relayErr+'.':'';
+  sys('Still connecting to your friend.'+detail+' If this continues, try another network, such as a phone hotspot.');
 }
 // a relay that refuses us (wrong login, used-up allowance) fails silently otherwise
 function watchRelay(pc){
