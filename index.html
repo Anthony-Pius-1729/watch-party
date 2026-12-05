@@ -202,7 +202,7 @@ if(!window.isSecureContext||!navigator.mediaDevices)lobbyErr('Camera needs this 
 if(typeof Peer==='undefined')lobbyErr('Could not load the connection library. Check your internet connection and reload.');
 
 $('startBtn').onclick=()=>enter('host',mkCode());
-$('joinForm').onsubmit=e=>{e.preventDefault();const c=clean($('codeIn').value);if(!c){lobbyErr('Type the room code your friend sent you.');return}enter('guest',c)};
+$('joinForm').onsubmit=e=>{e.preventDefault();const c=clean($('codeIn').value);if(!c){lobbyErr('Type the room code your friend sent you.');return}enter('join',c)};
 
 async function enter(role,code){
   if(typeof Peer==='undefined'){lobbyErr('Connection library failed to load. Reload the page.');return}
@@ -214,7 +214,7 @@ async function enter(role,code){
   ensureYT();
   $('lobby').hidden=true;
   $('localCap').textContent=S.name+' (you)';
-  role==='host'?startHost(code):startGuest(code);
+  startRoom(code,role==='host');
 }
 
 /* ---------- camera + mic ---------- */
@@ -259,9 +259,12 @@ function renderRemote(){
 }
 
 /* ---------- peer connection ---------- */
+// PeerJS's own TURN relays (*.turn.peerjs.com) no longer exist, so list ICE servers explicitly
+const ICE=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}];
 function newPeer(id){
   return new Promise((res,rej)=>{
-    const p=id?new Peer(id,{debug:1}):new Peer({debug:1});
+    const o={debug:1,config:{iceServers:ICE}};
+    const p=id?new Peer(id,o):new Peer(o);
     const fail=e=>{try{p.destroy()}catch(_){}rej(e)};
     p.once('open',()=>{p.off('error',fail);res(p)});
     p.once('error',fail);
@@ -269,7 +272,7 @@ function newPeer(id){
 }
 function watchPeer(p){
   p.on('error',e=>{
-    if(e.type==='peer-unavailable'){if(S.role==='guest'){status('wait','Room not open yet, retrying…');clearTimeout(S.retry);S.retry=setTimeout(dial,4000)}return}
+    if(e.type==='peer-unavailable'){if(S.role==='guest'&&p===S.peer){clearTimeout(S.retry);claimRoom()}return}
     if(['network','server-error','socket-error','socket-closed','disconnected'].includes(e.type)){if(!S.conn?.open)status('wait','Reconnecting…');return}
     sys('Connection problem: '+(e.type||e.message||e));
   });
@@ -281,24 +284,41 @@ function showShare(){
   history.replaceState(null,'','#'+S.code);
   $('shareLink').value=location.href.split('#')[0]+'#'+S.code;$('share').hidden=false;
 }
-async function startHost(code){
-  S.role='host';status('wait','Opening room…');renderRemote();
-  let p=null;
-  for(let i=0;i<3&&!p;i++){
-    try{p=await newPeer(PREFIX+code)}
-    catch(e){if(e.type==='unavailable-id'){code=mkCode();continue}return fatal(e)}
+// A room link works for whoever opens it, in any order, any number of times:
+// the first one in holds the room's id (host), the next one dials it (guest).
+async function startRoom(code,fresh){
+  S.code=code;status('wait',fresh?'Opening room…':'Connecting…');renderRemote();
+  for(let i=0;i<3;i++){
+    try{return becomeHost(await newPeer(PREFIX+S.code),fresh)}
+    catch(e){
+      if(e.type!=='unavailable-id')return fatal(e);
+      if(!fresh)return startGuest();          // someone is already in this room: join them
+      S.code=mkCode();
+    }
   }
-  if(!p)return fatal({message:'no free room code'});
-  S.code=code;S.peer=p;watchPeer(p);showShare();
+  fatal({message:'no free room code'});
+}
+function becomeHost(p,fresh){
+  const old=S.peer;S.role='host';S.peer=p;clearTimeout(S.retry);
+  if(old&&old!==p){S.conn=null;S.call=null;try{old.destroy()}catch(e){}}
+  watchPeer(p);showShare();renderRemote();
   status('wait','Waiting for your friend');
-  sys('Room open. Press Copy invite (top right) and send the link to your friend.');
+  sys(fresh?'Room open. Press Copy invite (top right) and send the link to your friend.':'You\'re the first one here. Your friend joins as soon as they open the same link.');
   p.on('connection',c=>bindConn(c));          // newest guest wins: lets a friend reload and rejoin
   p.on('call',call=>{bindCall(call);call.answer(S.local)});
 }
-async function startGuest(code){
-  S.role='guest';S.code=code;status('wait','Connecting…');renderRemote();
+async function startGuest(){
+  S.role='guest';status('wait','Connecting…');renderRemote();
   try{S.peer=await newPeer()}catch(e){return fatal(e)}
   watchPeer(S.peer);showShare();dial();
+}
+// nobody holds the room (host left, reloaded, or this is an old link): take it over so the friend can find us;
+// if it's still held (e.g. the host's reload is in progress), keep dialing it
+async function claimRoom(){
+  if(S.claiming||S.role!=='guest')return;S.claiming=true;
+  try{const p=await newPeer(PREFIX+S.code);if(S.role==='guest'&&!S.conn?.open)becomeHost(p,false);else p.destroy()}
+  catch(e){if(S.role==='guest'){status('wait','Connecting…');clearTimeout(S.retry);S.retry=setTimeout(dial,3000)}}
+  finally{S.claiming=false}
 }
 function dial(){
   clearTimeout(S.retry);
@@ -319,9 +339,15 @@ function bindConn(c){
     if(S.role==='host'&&S.videoId&&S.player&&S.ready)send(curState());
     status('live','Connected');startPing();renderRemote();
   });
-  c.on('data',m=>{if(S.conn===c)onData(m)});
+  c.on('data',m=>{if(S.conn===c){S.lastRx=Date.now();onData(m)}});
   c.on('close',()=>{if(S.conn===c&&c._was)gone()});
-  c.on('error',e=>console.warn('conn',e));
+  c.on('error',e=>{console.warn('conn',e);if(e.type==='negotiation-failed')iceFailed()});
+  // the offer/answer got through (so both are in the room) but no network path opened
+  setTimeout(()=>{if(S.conn===c&&!c.open&&c.peerConnection?.remoteDescription)iceFailed()},10000);
+}
+function iceFailed(){ // both reached the room, but no network path between them was found
+  if(S.iceWarned)return;S.iceWarned=true;
+  sys('Found your friend, but your two networks won\'t link up directly (some school, work and mobile networks block it). Still retrying. If it keeps failing, one of you try another network, e.g. a phone hotspot.');
 }
 function bindCall(call){
   if(S.call&&S.call!==call){const old=S.call;S.call=null;try{old.close()}catch(e){}}
@@ -347,7 +373,13 @@ function gone(){
   renderRemote();
 }
 function send(m){if(S.conn?.open){try{S.conn.send(m)}catch(e){console.warn('send',e)}}}
-function startPing(){clearInterval(S.pingT);const ping=()=>send({type:'ping',a:Date.now()});ping();S.pingT=setInterval(ping,5000)}
+// pings also catch a friend who vanished without saying bye (closed laptop, lost network),
+// which WebRTC itself may not report for a long time
+function startPing(){
+  clearInterval(S.pingT);S.lastRx=Date.now();
+  const ping=()=>{if(Date.now()-S.lastRx>20000){gone();return}send({type:'ping',a:Date.now()})};
+  ping();S.pingT=setInterval(ping,5000);
+}
 function onData(m){
   if(!m||typeof m!=='object')return;
   switch(m.type){
