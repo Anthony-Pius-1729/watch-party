@@ -319,7 +319,7 @@ function becomeHost(p,fresh){
   status('wait','Waiting for your friend');
   sys(fresh?'Room open. Press Copy invite (top right) and send the link to your friend.':'You\'re the first one here. Your friend joins as soon as they open the same link.');
   p.on('connection',c=>bindConn(c));          // newest guest wins: lets a friend reload and rejoin
-  p.on('call',call=>{bindCall(call);call.answer(S.local)});
+  p.on('call',call=>{bindCall(call);call.answer(S.local);watchCall(call)});
 }
 function rejoinAsGuest(){
   const old=S.peer;S.peer=null;S.conn=null;S.call=null;
@@ -350,7 +350,7 @@ function dial(){
 }
 function bindConn(c){
   if(S.conn&&S.conn!==c){const old=S.conn;S.conn=null;try{old.close()}catch(e){}}
-  S.conn=c;
+  S.conn=c;watchRelay(c.peerConnection);
   c.on('open',()=>{
     if(S.conn!==c)return;
     c._was=true;clearTimeout(S.retry);
@@ -366,7 +366,35 @@ function bindConn(c){
 }
 function iceFailed(){ // both reached the room, but no network path between them was found
   if(S.iceWarned)return;S.iceWarned=true;
-  sys('Found your friend, but your two networks won\'t link up directly (some school, work and mobile networks block it). Still retrying. If it keeps failing, one of you try another network, e.g. a phone hotspot.');
+  sys('Found your friend, but your two networks won\'t link up directly (some school, work and mobile networks block it). Still retrying.'
+    +(S.relayErr?' The relay server that normally bridges this is refusing connections (error '+S.relayErr+'; its data allowance may be used up).':'')
+    +' If it keeps failing, one of you try another network, e.g. a phone hotspot.');
+}
+// a relay that refuses us (wrong login, used-up allowance) fails silently otherwise
+function watchRelay(pc){
+  pc?.addEventListener('icecandidateerror',e=>{if(/^turns?:/.test(e.url)&&e.errorCode>=400&&e.errorCode<500)S.relayErr=e.errorCode});
+}
+// relayed traffic counts against the relay's data allowance, so send it a smaller webcam picture
+async function capIfRelayed(call){
+  const pc=call.peerConnection;
+  if(!pc||call._capped||call._capping||!/connected|completed/.test(pc.connectionState+' '+pc.iceConnectionState))return;
+  call._capping=true;
+  try{
+    const st=await pc.getStats();let pair=null;
+    st.forEach(r=>{if(r.type==='transport'&&r.selectedCandidatePairId)pair=st.get(r.selectedCandidatePairId)});
+    if(!pair)st.forEach(r=>{if(r.type==='candidate-pair'&&(r.selected||r.nominated&&r.state==='succeeded'))pair=r});
+    if(!pair)return;
+    call._capped=true;
+    if(![pair.localCandidateId,pair.remoteCandidateId].some(id=>st.get(id)?.candidateType==='relay'))return;
+    for(const s of pc.getSenders()){
+      if(s.track?.kind!=='video')continue;
+      const p=s.getParameters();if(!p.encodings?.length)p.encodings=[{}];
+      Object.assign(p.encodings[0],{maxBitrate:250000,maxFramerate:15,scaleResolutionDownBy:2});
+      await s.setParameters(p).catch(e=>console.warn('cap',e));
+    }
+    if(!S.relayNoted){S.relayNoted=true;sys('Connected through the relay server, so webcams use lower quality to save its data allowance.')}
+  }catch(e){console.warn('cap',e)}
+  finally{call._capping=false}
 }
 function bindCall(call){
   if(S.call&&S.call!==call){const old=S.call;S.call=null;try{old.close()}catch(e){}}
@@ -382,6 +410,12 @@ function bindCall(call){
   });
   call.on('close',()=>{if(S.call===call){S.rStream=null;renderRemote()}});
   call.on('error',e=>console.warn('call',e));
+  watchCall(call);
+}
+function watchCall(call){ // the answering side only has a connection once it answered
+  const pc=call.peerConnection;if(!pc||pc._capWatch)return;
+  pc._capWatch=true;watchRelay(pc);const f=()=>capIfRelayed(call);
+  pc.addEventListener('connectionstatechange',f);pc.addEventListener('iceconnectionstatechange',f);f();
 }
 function gone(){
   const c=S.conn;S.conn=null;try{c?.close()}catch(e){}
