@@ -273,11 +273,19 @@ function newPeer(id){
 function watchPeer(p){
   p.on('error',e=>{
     if(e.type==='peer-unavailable'){if(S.role==='guest'&&p===S.peer){clearTimeout(S.retry);claimRoom()}return}
+    // our room id is held elsewhere after a signalling drop: the friend took the room over, or the server
+    // still has our old session. Either way, dialing the room as a guest gets us back together.
+    if(e.type==='unavailable-id'){if(p===S.peer&&!S.conn?.open)rejoinAsGuest();return}
     if(['network','server-error','socket-error','socket-closed','disconnected'].includes(e.type)){if(!S.conn?.open)status('wait','Reconnecting…');return}
     sys('Connection problem: '+(e.type||e.message||e));
   });
   // the signalling server only matters for (re)joining; keep reconnecting so a friend can always get in
-  p.on('disconnected',()=>{const again=()=>{if(p.destroyed||!p.disconnected)return;try{p.reconnect()}catch(e){}setTimeout(again,5000)};setTimeout(again,1500)});
+  // a failed reconnect fires 'disconnected' again, so keep exactly one retry loop per peer
+  p.on('disconnected',()=>{
+    if(p._again)return;
+    const again=()=>{if(p.destroyed||!p.disconnected){p._again=null;return}try{p.reconnect()}catch(e){}p._again=setTimeout(again,5000)};
+    p._again=setTimeout(again,1500);
+  });
 }
 function fatal(e){status('','Not connected');sys('Could not connect ('+(e?.type||e?.message||e)+'). Reload to try again.')}
 function showShare(){
@@ -306,6 +314,11 @@ function becomeHost(p,fresh){
   sys(fresh?'Room open. Press Copy invite (top right) and send the link to your friend.':'You\'re the first one here. Your friend joins as soon as they open the same link.');
   p.on('connection',c=>bindConn(c));          // newest guest wins: lets a friend reload and rejoin
   p.on('call',call=>{bindCall(call);call.answer(S.local)});
+}
+function rejoinAsGuest(){
+  const old=S.peer;S.peer=null;S.conn=null;S.call=null;
+  try{old?.destroy()}catch(e){}
+  startGuest();
 }
 async function startGuest(){
   S.role='guest';status('wait','Connecting…');renderRemote();
