@@ -259,8 +259,14 @@ function renderRemote(){
 }
 
 /* ---------- peer connection ---------- */
-// PeerJS's own TURN relays (*.turn.peerjs.com) no longer exist, so list ICE servers explicitly
-const ICE=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}];
+// PeerJS's own TURN relays (*.turn.peerjs.com) no longer exist, so list ICE servers explicitly.
+// The relay is a Metered free-plan credential (dashboard.metered.ca, workspace watchparty-q36): it is only used
+// when the two networks can't link directly. It is public by necessity; if it gets abused, replace it there.
+// UDP first, then TCP, then TLS on 443 for networks that only allow web traffic.
+const ICE=[
+  {urls:'stun:stun.l.google.com:19302'},
+  {urls:['turn:global.relay.metered.ca:80','turn:global.relay.metered.ca:80?transport=tcp','turns:global.relay.metered.ca:443?transport=tcp'],
+   username:'6ac751228e7f18084700d123',credential:'wWfwchZo3ky6Craz'}];
 function newPeer(id){
   return new Promise((res,rej)=>{
     const o={debug:1,config:{iceServers:ICE}};
